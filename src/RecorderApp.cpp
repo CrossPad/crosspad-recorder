@@ -145,6 +145,7 @@ uint32_t s_ovAskedAt = 0;
 bool     s_viewWanted = false;         // a picture asked for while a job ran
 uint32_t s_wantA = 0, s_wantB = 0;
 bool     s_loading = false;            // markers go to the ends when the picture comes
+std::string s_loadError;               // why the take could not be read (16-bit PCM WAV only)
 Edit     s_editStart = Edit::None, s_editEnd = Edit::None;
 uint8_t  s_bars = 1;
 bool     s_looping = false;
@@ -294,6 +295,7 @@ void load_file(const std::string& path)
     s_start = s_end = 0;
     s_ov = crosspad::WaveOverview{};
     s_loading = true;
+    s_loadError.clear();
     s_editStart = s_editEnd = Edit::None;
     request_view(0, 0);
     if (s_wave) lv_obj_invalidate(s_wave);
@@ -393,6 +395,10 @@ void show_info()
     char buf[112];
     if (s_file.empty()) {
         std::snprintf(buf, sizeof(buf), "Pick an input and press REC -- or FILES for a take on the card.");
+    } else if (!s_loadError.empty()) {
+        const bool unreadable = s_loadError.rfind("cannot read", 0) == 0;
+        std::snprintf(buf, sizeof(buf), "Not opened: %s%s", s_loadError.c_str(),
+                      unreadable ? " -- 16-bit WAV only." : "");
     } else if (!s_frames) {
         std::snprintf(buf, sizeof(buf), "%s  reading ...", base_of(s_file).c_str());
     } else {
@@ -957,10 +963,15 @@ lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, void* ud)
     return b;
 }
 
-void overlay_note(const char* text)
+/// A dim line of help in an overlay. It wraps at the window's width: a label
+/// with no width is as wide as its longest line and runs off the screen.
+void overlay_note(const char* text, const lv_font_t* font = nullptr)
 {
     lv_obj_t* l = lv_label_create(s_overlay);
+    if (font) lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, kDim, 0);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
     lv_label_set_text(l, text);
 }
 
@@ -1060,6 +1071,7 @@ void tick_cb(lv_timer_t*)
     if (job != crosspad::ToolJob::Busy) {
         if (s_ovPending) {
             s_ovPending = false;
+            std::string note;                  // said over show_info()'s line
             if (job == crosspad::ToolJob::Ready) {
                 crosspad::WaveOverview ov = st->overview();
                 if (ov.file == s_file) {
@@ -1083,10 +1095,17 @@ void tick_cb(lv_timer_t*)
                         show_marker_labels();
                     }
                 }
+            } else if (s_loading || !s_frames) {
+                /* The take itself is unreadable (24-bit, float, not a WAV):
+                 * the line keeps saying why instead of "reading ..." for ever. */
+                s_loading = false;
+                s_loadError = st->jobResult();
+                if (s_loadError.empty()) s_loadError = "cannot read " + base_of(s_file);
             } else {
-                set_text(s_info, st->jobResult().c_str());
+                note = st->jobResult();        // a zoom or redraw: the take stays
             }
             show_info();
+            if (!note.empty()) set_text(s_info, note.c_str());
             if (s_wave) lv_obj_invalidate(s_wave);
         } else if (s_savePending) {
             s_savePending = false;
@@ -1458,9 +1477,10 @@ void show_settings()
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, cb);
 #endif
 
-    overlay_note("START goes to the take's attack, END to where the sound\n"
-                 "stops -- the room before and after is left out of the loop.\n"
-                 "A take with no silence to cut keeps its ends.");
+    overlay_note("START goes to the take's attack, END to where the sound "
+                 "stops -- the room before and after is left out of the loop. "
+                 "A take with no silence to cut keeps its ends.",
+                 &lv_font_montserrat_10);
 
     overlay_item(LV_SYMBOL_PLAY " Play it once, as a pad would", settings_play_cb, nullptr);
 
@@ -1864,6 +1884,7 @@ void open_block(const crosspad::ArrangeFocus& f)
         s_start = s_end = 0;
         s_ov = crosspad::WaveOverview{};
         s_loading = false;
+        s_loadError.clear();
         s_takeWithSong = false;
         s_takeFrom = s_takeOrigin = 0;
         return;
