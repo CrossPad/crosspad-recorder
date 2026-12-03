@@ -69,6 +69,8 @@
 
 #include "lvgl.h"
 
+#include "InfoLine.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -264,6 +266,23 @@ void set_text(lv_obj_t* l, const char* t)
     if (l && std::strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
 }
 
+namespace info = recorder_info;   // the info line's sentences (InfoLine.hpp), each measured by the host test
+
+/// The info line says @p line, the "{}" in it being @p name -- shortened in
+/// its middle when the line has no room for all of it.
+void say_named(const char* line, const std::string& name)
+{
+    if (!s_info) return;
+    const int32_t w = lv_obj_get_content_width(s_info);   // 0 until the screen is laid out
+    set_text(s_info, info::with_name(line, name, w > 0 ? w : info::kWidth).c_str());
+}
+
+/// The info line says what went wrong: @p what, then the engine's own @p reason.
+void say_reason(const char* what, const std::string& reason)
+{
+    set_text(s_info, (std::string(what) + reason).c_str());
+}
+
 void set_bg(lv_obj_t* o, lv_color_t c)
 {
     if (o && !lv_color_eq(lv_obj_get_style_bg_color(o, LV_PART_MAIN), c)) lv_obj_set_style_bg_color(o, c, 0);
@@ -395,31 +414,28 @@ void show_info()
     if (!s_info) return;
     char buf[112];
     if (s_file.empty()) {
-        std::snprintf(buf, sizeof(buf), "Pick an input and press REC -- or FILES for a take on the card.");
+        set_text(s_info, info::kPick);
     } else if (!s_loadError.empty()) {
         const bool unreadable = s_loadError.rfind("cannot read", 0) == 0;
-        std::snprintf(buf, sizeof(buf), "Not opened: %s%s", s_loadError.c_str(),
-                      unreadable ? " -- 16-bit WAV only." : "");
+        if (unreadable) say_named(info::kNotOpenedWav, s_loadError);
+        else say_reason(info::kNotOpened, s_loadError);
     } else if (!s_frames) {
-        std::snprintf(buf, sizeof(buf), "%s  reading ...", base_of(s_file).c_str());
+        say_named(info::kReading, base_of(s_file));
     } else {
         const uint32_t loop = s_end > s_start ? s_end - s_start : 0;
         const float bpm = crosspad::SliceMath::bpmOf(loop, s_rate, s_bars);
         if (s_block) {
-            std::snprintf(buf, sizeof(buf), "T%u block on bar %u | %s | marked %.2f s | ARR puts it back",
-                          (unsigned)(s_blockTrack + 1), (unsigned)(s_blockClip.bar + 1),
-                          base_of(s_file).c_str(), (double)loop / s_rate);
+            std::snprintf(buf, sizeof(buf), info::kBlock, (unsigned)(s_blockTrack + 1),
+                          (unsigned)(s_blockClip.bar + 1), (double)loop / s_rate);
         } else if (s_takeWithSong) {
-            std::snprintf(buf, sizeof(buf), "%s  %.2f s | sung over the song from bar %u | marked %.2f s",
-                          base_of(s_file).c_str(), (double)s_frames / s_rate, (unsigned)(s_takeFrom + 1),
-                          (double)loop / s_rate);
+            std::snprintf(buf, sizeof(buf), info::kTakeWithSong, (double)s_frames / s_rate,
+                          (unsigned)(s_takeFrom + 1), (double)loop / s_rate);
         } else {
-            std::snprintf(buf, sizeof(buf), "%s  %.2f s | loop %.3f s = %.1f BPM as %u bar%s",
-                          base_of(s_file).c_str(), (double)s_frames / s_rate, (double)loop / s_rate,
+            std::snprintf(buf, sizeof(buf), info::kTake, (double)s_frames / s_rate, (double)loop / s_rate,
                           (double)bpm, (unsigned)s_bars, s_bars > 1 ? "s" : "");
         }
+        say_named(buf, base_of(s_file));
     }
-    set_text(s_info, buf);
 }
 
 /// A take of minutes is seconds of card to draw: the picture says how far it
@@ -657,16 +673,16 @@ void pitch_take()
 {
     auto* h = inst_host();
     const auto& ps = crosspad::instrumentPlayState();
-    if (!h) { set_text(s_info, "No instrument engine on this build."); return; }
+    if (!h) { set_text(s_info, info::kNoInstruments); return; }
     if (ps.instrumentPath.empty()) {
-        set_text(s_info, "Open an instrument in Pitch Play first -- PITCH records that one.");
+        set_text(s_info, info::kPitchNeedsOne);
         return;
     }
-    if (!h->requestOpen(ps.instrumentPath)) { set_text(s_info, "The engine is busy -- try again."); return; }
+    if (!h->requestOpen(ps.instrumentPath)) { set_text(s_info, info::kEngineBusy); return; }
     s_pitchHeld = true;
     s_pitchReady = false;
     pitch_take_pads();
-    set_text(s_info, ("Loading " + ps.instrumentName + " ...").c_str());
+    say_named(info::kLoadingInst, ps.instrumentName);
 }
 
 /// From the app tick: the load runs on the host's worker, so the pads are
@@ -684,13 +700,13 @@ void pitch_poll()
             s_pitchReady = true;
             if (s_pitchPadLogic) s_pitchPadLogic->setReady(true);
             const std::string msg = h->message();
-            set_text(s_info, msg.empty() ? "The pads play it -- REC records what they play." : msg.c_str());
+            set_text(s_info, msg.empty() ? info::kPadsPlayIt : msg.c_str());
         }
         break;
     case crosspad::IInstrumentHost::State::Failed: {
         const std::string why = h->message();
         pitch_release();
-        set_text(s_info, why.empty() ? "Could not load that instrument." : why.c_str());
+        set_text(s_info, why.empty() ? info::kInstrumentFail : why.c_str());
         break;
     }
     default:
@@ -709,7 +725,7 @@ void input_cb(lv_event_t*)
     if (next == (int)crosspad::RecInput::Pitch) {
         pitch_take();                 // says itself why, when it cannot
     } else if (!st->inputAvailable((crosspad::RecInput)next)) {
-        set_text(s_info, "USB records what the computer plays -- switch Settings -> USB to audio.");
+        set_text(s_info, info::kUsbNeedsAudio);
     }
     show_transport();
 }
@@ -725,18 +741,18 @@ void rec_cb(lv_event_t*)
         st->stopRecording();
     } else if (s_sync) {
         const SongView v = song_view();
-        if (!v.open)      set_text(s_info, "The song is not open yet -- is the card in?");
-        else if (!v.end)  set_text(s_info, "SYNC plays the open song, and it is empty: make a beat in Arrange first.");
+        if (!v.open)      set_text(s_info, info::kSongNotOpen);
+        else if (!v.end)  set_text(s_info, info::kSongEmpty);
         else {
             st->stopPreview();
             s_looping = false;
             const uint8_t beats = (uint8_t)(s_preBars * v.beatsPerBar);
-            if (!st->startRecordingWithSong(std::min(s_from, v.end - 1), beats)) set_text(s_info, "Cannot record now.");
+            if (!st->startRecordingWithSong(std::min(s_from, v.end - 1), beats)) set_text(s_info, info::kCannotRecord);
         }
     } else {
         st->stopPreview();
         s_looping = false;
-        if (!st->startRecording() && s_info) set_text(s_info, "Cannot record now.");
+        if (!st->startRecording() && s_info) set_text(s_info, info::kCannotRecord);
     }
     show_transport();
 }
@@ -754,7 +770,7 @@ void sync_cb(lv_event_t*)
 void pre_cb(lv_event_t*)
 {
     s_preBars = (uint8_t)((s_preBars + 1) % 3);
-    if (s_preBars && !s_sync && s_info) set_text(s_info, "PRE counts in before the song: turn SYNC on.");
+    if (s_preBars && !s_sync && s_info) set_text(s_info, info::kPreNeedsSync);
     show_transport();
 }
 
@@ -791,7 +807,7 @@ void save_cb(lv_event_t*)
     if (!st || !s_frames) return;
     if (st->requestSaveRegion(s_file, s_start, s_end)) {
         s_savePending = true;
-        set_text(s_info, "Saving the loop ...");
+        set_text(s_info, info::kSavingLoop);
     }
 }
 
@@ -875,9 +891,9 @@ void norm_cb(lv_event_t*)
     show_transport();
     if (st->requestNormalized(s_file, copy_path(normalized_path(s_file)), kNormPeak)) {
         s_normPending = true;
-        set_text(s_info, "Normalizing the take ...");
+        set_text(s_info, info::kNormalizing);
     } else {
-        set_text(s_info, "The card is busy -- press NORM again.");
+        set_text(s_info, info::kNormBusy);
     }
 }
 
@@ -1057,11 +1073,9 @@ void tick_cb(lv_timer_t*)
         } else if (rs.error.empty()) {
             /* Stopped without a fault and without a frame: the input gave
              * nothing, which "failed" with no reason never said. */
-            set_text(s_info, "Nothing came in -- check the input.");
+            set_text(s_info, info::kNothingCameIn);
         } else {
-            char buf[80];
-            std::snprintf(buf, sizeof(buf), "The take failed: %s", rs.error.c_str());
-            set_text(s_info, buf);
+            say_reason(info::kTakeFailed, rs.error);
         }
     }
     if (s_wasRecording != rs.recording) show_transport();
@@ -1091,7 +1105,7 @@ void tick_cb(lv_timer_t*)
                         /* The ends first, so a take with nothing to find keeps
                          * them even if the envelope is unreadable. */
                         } else if (auto_trim_on() && apply_auto_trim()) {
-                            set_text(s_info, "Auto trim: the markers are on the take.");
+                            set_text(s_info, info::kAutoTrim);
                         }
                         show_marker_labels();
                     }
@@ -1110,19 +1124,20 @@ void tick_cb(lv_timer_t*)
             if (s_wave) lv_obj_invalidate(s_wave);
         } else if (s_savePending) {
             s_savePending = false;
-            char buf[96];
-            std::snprintf(buf, sizeof(buf), job == crosspad::ToolJob::Ready ? "Saved the loop as %s" : "Not saved: %s",
-                          base_of(st->jobResult()).c_str());
-            set_text(s_info, buf);
+            if (job == crosspad::ToolJob::Ready) {
+                say_named(info::kSavedLoop, base_of(st->jobResult()));
+            } else {
+                say_reason(info::kNotSaved, base_of(st->jobResult()));
+            }
         } else if (s_normPending) {
             s_normPending = false;
             const std::string result = st->jobResult();
             char buf[96];
             if (job != crosspad::ToolJob::Ready) {
-                std::snprintf(buf, sizeof(buf), "Not normalized: %s", result.c_str());
+                std::snprintf(buf, sizeof(buf), "%s%s", info::kNotNormalized, result.c_str());
             } else if (result == s_file) {
                 /* Within 0.1 dB of the peak already: nothing was written. */
-                std::snprintf(buf, sizeof(buf), "Already at -0.3 dB -- nothing to raise.");
+                std::snprintf(buf, sizeof(buf), "%s", info::kAlreadyLoud);
             } else {
                 /* The copy in the take's place, the markers kept: it is the
                  * same length, and a picture of it shows the new level. */
@@ -1131,13 +1146,12 @@ void tick_cb(lv_timer_t*)
                 request_view(0, 0);
                 if (s_wave) lv_obj_invalidate(s_wave);
                 if (s_block && block_takes_file(result)) {
-                    std::snprintf(buf, sizeof(buf), "Normalized to -0.3 dB -- track %u plays it now.",
-                                  (unsigned)(s_blockTrack + 1));
+                    std::snprintf(buf, sizeof(buf), info::kNormTrack, (unsigned)(s_blockTrack + 1));
                 } else {
-                    std::snprintf(buf, sizeof(buf), "Normalized to -0.3 dB: %s", base_of(result).c_str());
+                    std::snprintf(buf, sizeof(buf), "%s", info::kNormFile);
                 }
             }
-            set_text(s_info, buf);
+            say_named(buf, base_of(result));
         } else if (s_fxPending) {
             s_fxPending = false;
             fx_done(job == crosspad::ToolJob::Ready, st->jobResult());
@@ -1146,11 +1160,11 @@ void tick_cb(lv_timer_t*)
         }
     } else if (s_normPending) {
         char buf[40];
-        std::snprintf(buf, sizeof(buf), "Normalizing the take ... %u%%", (unsigned)st->jobProgress());
+        std::snprintf(buf, sizeof(buf), info::kNormalizingPct, (unsigned)st->jobProgress());
         set_text(s_info, buf);
     } else if (s_fxPending) {
         char buf[40];
-        std::snprintf(buf, sizeof(buf), "Applying the FX ... %u%%", (unsigned)st->jobProgress());
+        std::snprintf(buf, sizeof(buf), info::kApplyingFxPct, (unsigned)st->jobProgress());
         set_text(s_info, buf);
     }
     show_progress(st);
@@ -1161,12 +1175,12 @@ void tick_cb(lv_timer_t*)
         const crosspad::SongOpState es = se ? se->editState() : crosspad::SongOpState::Failed;
         char buf[112];
         if (es == crosspad::SongOpState::Busy) {
-            std::snprintf(buf, sizeof(buf), "Putting it in the song ... %u%%", (unsigned)se->editProgress());
+            std::snprintf(buf, sizeof(buf), info::kIntoSongPct, (unsigned)se->editProgress());
         } else {
             s_importPending = false;
             if (es == crosspad::SongOpState::Ready) {
-                std::snprintf(buf, sizeof(buf), "On track %u from bar %u -- open Arrange to hear it with the beat.",
-                              (unsigned)(s_arrTrack + 1), (unsigned)(s_arrBar + 1));
+                std::snprintf(buf, sizeof(buf), info::kOnTrack, (unsigned)(s_arrTrack + 1),
+                              (unsigned)(s_arrBar + 1));
                 /* Arrange sent us here to fill a track and the take is on it:
                  * the loop closes where it started, and nothing is being
                  * filled any more. */
@@ -1177,7 +1191,7 @@ void tick_cb(lv_timer_t*)
                     return;
                 }
             } else {
-                std::snprintf(buf, sizeof(buf), "Not put in the song: the card did not take it.");
+                std::snprintf(buf, sizeof(buf), "%s", info::kNotInSong);
             }
             show_song();
         }
@@ -1371,9 +1385,9 @@ void put_cb(lv_event_t*)
     }
     if (se->requestImport(s_file, s_start, s_end, s_arrTrack, s_arrBar, s_arrLead)) {
         s_importPending = true;
-        set_text(s_info, "Putting it in the song ...");
+        set_text(s_info, info::kIntoSong);
     } else {
-        set_text(s_info, "The song is busy -- try again.");
+        set_text(s_info, info::kSongBusy);
     }
 }
 
@@ -1630,7 +1644,7 @@ void fx_apply_cb(lv_event_t*)
     s_fxApplied = fx;
     s_fxPending = true;
     close_overlay();
-    set_text(s_info, "Applying the FX ...");
+    set_text(s_info, info::kApplyingFx);
     show_transport();
 }
 
@@ -1641,8 +1655,7 @@ void fx_done(bool ok, const std::string& result)
 {
     char buf[112];
     if (!ok) {
-        std::snprintf(buf, sizeof(buf), "FX not applied: %s", result.c_str());
-        set_text(s_info, buf);
+        say_reason(info::kFxNotApplied, result);
         return;
     }
     const double ratio = s_fxApplied.semitones && !s_fxApplied.keepLength
@@ -1658,11 +1671,11 @@ void fx_done(bool ok, const std::string& result)
     request_view(0, 0);
     if (s_wave) lv_obj_invalidate(s_wave);
     if (s_block && block_takes_file(result, ratio)) {
-        std::snprintf(buf, sizeof(buf), "FX on -- track %u plays it now.", (unsigned)(s_blockTrack + 1));
+        std::snprintf(buf, sizeof(buf), info::kFxTrack, (unsigned)(s_blockTrack + 1));
     } else {
-        std::snprintf(buf, sizeof(buf), "FX on: %s", base_of(result).c_str());
+        std::snprintf(buf, sizeof(buf), "%s", info::kFxFile);
     }
-    set_text(s_info, buf);
+    say_named(buf, base_of(result));
     fx_reset();
 }
 
@@ -1686,7 +1699,7 @@ void fx_cb(lv_event_t*)
 {
     auto* st = tools();
     if (!st || s_overlay || st->recStatus().recording) return;
-    if (!s_frames || s_end <= s_start) { set_text(s_info, "Record a take, or pick one with FILES, first."); return; }
+    if (!s_frames || s_end <= s_start) { set_text(s_info, info::kNeedsTake); return; }
     if (s_fxPending) return;
 
     s_overlay = lv_obj_create(s_root);
@@ -1754,10 +1767,10 @@ void arr_cb(lv_event_t*)
     auto* st = tools();
     auto* se = songs();
     if (!st || s_overlay || st->recStatus().recording) return;
-    if (!se) { set_text(s_info, "No songs on this board."); return; }
-    if (!s_frames || s_end <= s_start) { set_text(s_info, "Record a take, or pick one with FILES, first."); return; }
+    if (!se) { set_text(s_info, info::kNoSongs); return; }
+    if (!s_frames || s_end <= s_start) { set_text(s_info, info::kNeedsTake); return; }
     const SongView v = song_view();
-    if (!v.open) { set_text(s_info, "The song is not open yet -- is the card in?"); return; }
+    if (!v.open) { set_text(s_info, info::kSongNotOpen); return; }
     /* Frame s_takeOrigin of the file sounds on bar s_takeFrom: START lands as
      * many bars and frames from there -- before it, too, for a block whose
      * START was moved earlier than the part it played. */
