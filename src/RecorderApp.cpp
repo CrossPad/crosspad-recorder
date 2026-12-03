@@ -63,6 +63,7 @@
 #include "crosspad/song/ISongEngine.hpp"
 #include "crosspad-gui/components/app_orchestrator.h"
 #include "crosspad-gui/widgets/gui_helpers.h"
+#include "crosspad-gui/components/encoder_accel.h"
 #include "crosspad-gui/components/file_explorer.h"
 #include "crosspad-gui/platform/IGuiPlatform.h"
 
@@ -1255,6 +1256,8 @@ lv_obj_t* make_marker(lv_obj_t* parent, const char* text, bool isStart)
     style_button(b, 46, 22);
     void* ud = isStart ? (void*)1 : nullptr;
     lv_obj_add_event_cb(b, marker_cb, LV_EVENT_KEY, ud);
+    /* Its own FINE and FAST: never sped up on top of them. */
+    lv_obj_add_flag(b, crosspad_gui::kOwnEncoderSteps);
     lv_obj_add_event_cb(b, marker_cb, LV_EVENT_CLICKED, ud);
     lv_obj_add_event_cb(b, marker_cb, LV_EVENT_FOCUSED, ud);
     add_label(b, text);
