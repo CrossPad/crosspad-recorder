@@ -40,6 +40,7 @@
  */
 
 #include "crosspad-recorder/RecorderApp.hpp"
+#include "crosspad-gui/design/cp_scale.h"
 
 #if __has_include("pc_stubs/PcApp.hpp")
   #include "pc_stubs/PcApp.hpp"
@@ -273,7 +274,7 @@ namespace info = recorder_info;   // the info line's sentences (InfoLine.hpp), e
 void say_named(const char* line, const std::string& name)
 {
     if (!s_info) return;
-    const int32_t w = lv_obj_get_content_width(s_info);   // 0 until the screen is laid out
+    const int32_t w = cp_unscale(lv_obj_get_content_width(s_info));   // 0 until the screen is laid out
     set_text(s_info, info::with_name(line, name, w > 0 ? w : info::kWidth).c_str());
 }
 
@@ -956,14 +957,14 @@ void focus_frame(lv_obj_t* b)
 {
     lv_obj_set_style_outline_width(b, 0, LV_STATE_FOCUS_KEY);
     lv_obj_set_style_border_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_width(b, 2, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_border_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
 }
 
 lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, void* ud)
 {
     lv_obj_t* b = lv_button_create(s_overlay);
-    lv_obj_set_size(b, LV_PCT(100), 24);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_size(b, LV_PCT(100), CP_S(24));
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, kPanel, 0);
     focus_frame(b);
@@ -1214,9 +1215,9 @@ void tick_cb(lv_timer_t*)
 
 void style_button(lv_obj_t* b, int32_t w, int32_t h)
 {
-    lv_obj_set_size(b, w, h);
+    lv_obj_set_size(b, CP_S(w), CP_S(h));
     lv_obj_set_style_pad_all(b, 0, 0);
-    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_radius(b, CP_S(6), 0);
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_bg_color(b, kPanel, 0);
     lv_obj_set_style_bg_color(b, kAccent, LV_STATE_EDITED);
@@ -1271,10 +1272,10 @@ lv_obj_t* make_row(lv_obj_t* parent, int32_t h)
 {
     lv_obj_t* r = lv_obj_create(parent);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), h);
+    lv_obj_set_size(r, LV_PCT(100), CP_S(h));
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 3, 0);
+    lv_obj_set_style_pad_column(r, CP_S(3), 0);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     return r;
 }
@@ -1282,10 +1283,10 @@ lv_obj_t* make_row(lv_obj_t* parent, int32_t h)
 lv_obj_t* make_meter(lv_obj_t* parent)
 {
     lv_obj_t* m = lv_bar_create(parent);
-    lv_obj_set_size(m, LV_PCT(100), 4);
+    lv_obj_set_size(m, LV_PCT(100), CP_S(4));
     lv_bar_set_range(m, 0, 100);
-    lv_obj_set_style_radius(m, 2, 0);
-    lv_obj_set_style_radius(m, 2, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(m, CP_S(2), 0);
+    lv_obj_set_style_radius(m, CP_S(2), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(m, kPanel, 0);
     lv_obj_set_style_bg_opa(m, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(m, kAccent, LV_PART_INDICATOR);
@@ -1395,10 +1396,10 @@ lv_obj_t* overlay_row()
 {
     lv_obj_t* r = lv_obj_create(s_overlay);
     lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, LV_PCT(100), 30);
+    lv_obj_set_size(r, LV_PCT(100), CP_S(30));
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(r, 6, 0);
+    lv_obj_set_style_pad_column(r, CP_S(6), 0);
     lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE);
     return r;
 }
@@ -1461,8 +1462,8 @@ void show_settings()
     lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_overlay, kBg, 0);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_overlay, 6, 0);
-    lv_obj_set_style_pad_row(s_overlay, 5, 0);
+    lv_obj_set_style_pad_all(s_overlay, CP_S(6), 0);
+    lv_obj_set_style_pad_row(s_overlay, CP_S(5), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
 #ifdef REC_USE_ENCODER
     s_overlayGroup = lv_group_create();
@@ -1479,15 +1480,15 @@ void show_settings()
     lv_obj_set_style_bg_color(cb, kPanel, LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(cb, LV_OPA_COVER, LV_PART_INDICATOR);
     lv_obj_set_style_border_color(cb, kDim, LV_PART_INDICATOR);
-    lv_obj_set_style_border_width(cb, 1, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(cb, 4, LV_PART_INDICATOR);
+    lv_obj_set_style_border_width(cb, CP_S(1), LV_PART_INDICATOR);
+    lv_obj_set_style_radius(cb, CP_S(4), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(cb, kAccent, (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_text_color(cb, kInk, (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED);
     /* The focus ring goes on the box, where the eye is; the theme's outline
      * round the whole row reads as the label being selected. */
     lv_obj_set_style_outline_width(cb, 0, LV_STATE_FOCUS_KEY);
     lv_obj_set_style_border_color(cb, kHead, (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_width(cb, 2, (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_border_width(cb, CP_S(2), (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_FOCUS_KEY);
     if (auto_trim_on()) lv_obj_add_state(cb, LV_STATE_CHECKED);
     lv_obj_add_event_cb(cb, autotrim_cb, LV_EVENT_VALUE_CHANGED, nullptr);
 #ifdef REC_USE_ENCODER
@@ -1683,7 +1684,7 @@ void fx_done(bool ok, const std::string& result)
 lv_obj_t* fx_button(lv_obj_t* row, int32_t w, const char* text, lv_event_cb_t cb, lv_group_t* g)
 {
     lv_obj_t* b = make_button(row, w, text, cb, nullptr);
-    lv_obj_set_height(b, 30);
+    lv_obj_set_height(b, CP_S(30));
 #ifdef REC_USE_ENCODER
     lv_group_remove_obj(b);
     if (g) lv_group_add_obj(g, b);
@@ -1708,8 +1709,8 @@ void fx_cb(lv_event_t*)
     lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_overlay, kBg, 0);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_overlay, 6, 0);
-    lv_obj_set_style_pad_row(s_overlay, 5, 0);
+    lv_obj_set_style_pad_all(s_overlay, CP_S(6), 0);
+    lv_obj_set_style_pad_row(s_overlay, CP_S(5), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
     lv_group_t* g = nullptr;
@@ -1720,7 +1721,7 @@ void fx_cb(lv_event_t*)
 #endif
     lv_obj_t* t = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(t, kText, 0);
-    lv_obj_set_size(t, LV_PCT(100), 16);
+    lv_obj_set_size(t, LV_PCT(100), CP_S(16));
     lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     const std::string title = "FX  " + base_of(s_file);
     lv_label_set_text(t, title.c_str());
@@ -1742,7 +1743,7 @@ void fx_cb(lv_event_t*)
     s_fxInfo = lv_label_create(s_overlay);
     lv_obj_set_style_text_font(s_fxInfo, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_color(s_fxInfo, kText, 0);
-    lv_obj_set_size(s_fxInfo, LV_PCT(100), 12);
+    lv_obj_set_size(s_fxInfo, LV_PCT(100), CP_S(12));
     lv_label_set_long_mode(s_fxInfo, LV_LABEL_LONG_DOT);
     lv_label_set_text(s_fxInfo, s_block ? "APPLY: a copy, and the block plays it." : "APPLY: a copy beside the take.");
 
@@ -1817,8 +1818,8 @@ void arr_cb(lv_event_t*)
     lv_obj_add_flag(s_overlay, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_style_bg_color(s_overlay, kBg, 0);
     lv_obj_set_style_bg_opa(s_overlay, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(s_overlay, 8, 0);
-    lv_obj_set_style_pad_row(s_overlay, 8, 0);
+    lv_obj_set_style_pad_all(s_overlay, CP_S(8), 0);
+    lv_obj_set_style_pad_row(s_overlay, CP_S(8), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
     lv_group_t* g = nullptr;
 #ifdef REC_USE_ENCODER
@@ -1854,11 +1855,11 @@ void arr_cb(lv_event_t*)
 
     lv_obj_t* act = overlay_row();
     lv_obj_t* put = make_button(act, 96, LV_SYMBOL_OK " PUT", put_cb, nullptr);
-    lv_obj_set_height(put, 30);
+    lv_obj_set_height(put, CP_S(30));
     lv_obj_set_style_bg_color(put, kAccent, 0);
     lv_obj_set_style_text_color(lv_obj_get_child(put, 0), kInk, 0);
     lv_obj_t* cancel = make_button(act, 96, LV_SYMBOL_CLOSE " CANCEL", [](lv_event_t*) { close_overlay(); }, nullptr);
-    lv_obj_set_height(cancel, 30);
+    lv_obj_set_height(cancel, CP_S(30));
 #ifdef REC_USE_ENCODER
     /* make_button() put them in the screen's group; they belong to this one. */
     for (lv_obj_t* b : {put, cancel}) {
@@ -1946,8 +1947,8 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     lv_obj_set_style_bg_color(s_root, kBg, 0);
     lv_obj_set_style_border_width(s_root, 0, 0);
     lv_obj_set_style_radius(s_root, 0, 0);
-    lv_obj_set_style_pad_all(s_root, 5, 0);
-    lv_obj_set_style_pad_row(s_root, 4, 0);
+    lv_obj_set_style_pad_all(s_root, CP_S(5), 0);
+    lv_obj_set_style_pad_row(s_root, CP_S(4), 0);
     lv_obj_set_flex_flow(s_root, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -1993,8 +1994,8 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     lv_obj_set_flex_grow(s_wave, 1);
     lv_obj_set_style_bg_color(s_wave, kPanel, 0);
     lv_obj_set_style_bg_opa(s_wave, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(s_wave, 6, 0);
-    lv_obj_set_style_pad_all(s_wave, 3, 0);
+    lv_obj_set_style_radius(s_wave, CP_S(6), 0);
+    lv_obj_set_style_pad_all(s_wave, CP_S(3), 0);
     lv_obj_remove_flag(s_wave, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_wave, wave_draw_cb, LV_EVENT_DRAW_MAIN_END, nullptr);
 
@@ -2004,7 +2005,7 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     lv_obj_center(s_progress);
     lv_obj_set_flex_flow(s_progress, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_progress, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(s_progress, 4, 0);
+    lv_obj_set_style_pad_row(s_progress, CP_S(4), 0);
     lv_obj_remove_flag(s_progress, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_remove_flag(s_progress, LV_OBJ_FLAG_CLICKABLE);
     s_progressLabel = lv_label_create(s_progress);
@@ -2012,10 +2013,10 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     lv_obj_set_style_text_color(s_progressLabel, kText, 0);
     lv_label_set_text(s_progressLabel, "");
     s_progressBar = lv_bar_create(s_progress);
-    lv_obj_set_size(s_progressBar, LV_PCT(100), 6);
+    lv_obj_set_size(s_progressBar, LV_PCT(100), CP_S(6));
     lv_bar_set_range(s_progressBar, 0, 100);
-    lv_obj_set_style_radius(s_progressBar, 3, 0);
-    lv_obj_set_style_radius(s_progressBar, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(s_progressBar, CP_S(3), 0);
+    lv_obj_set_style_radius(s_progressBar, CP_S(3), LV_PART_INDICATOR);
     lv_obj_set_style_bg_color(s_progressBar, kBg, 0);
     lv_obj_set_style_bg_opa(s_progressBar, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_progressBar, kWave, LV_PART_INDICATOR);
@@ -2026,7 +2027,7 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     lv_obj_set_style_text_font(s_info, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_color(s_info, kDim, 0);
     lv_label_set_long_mode(s_info, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(s_info, LV_PCT(100), 12);     // one line: a long one ends in dots, the picture keeps its height
+    lv_obj_set_size(s_info, LV_PCT(100), CP_S(12));     // one line: a long one ends in dots, the picture keeps its height
     lv_label_set_text(s_info, "");
 
     // -- the loop --
