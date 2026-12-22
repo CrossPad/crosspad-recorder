@@ -41,6 +41,7 @@
 
 #include "crosspad-recorder/RecorderApp.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/components/nav_group.h"
 
 #if __has_include("pc_stubs/PcApp.hpp")
   #include "pc_stubs/PcApp.hpp"
@@ -80,13 +81,6 @@
 #include <cstring>
 #include <string>
 #include <vector>
-
-#ifdef ESP_PLATFORM
-extern "C" {
-  extern lv_indev_t* indev_encoderTop;
-}
-#define REC_USE_ENCODER 1
-#endif
 
 namespace {
 
@@ -219,11 +213,8 @@ uint32_t s_arrBar = 0;
 uint32_t s_arrLead = 0;                // silence before it, the START marker's part of a bar
 bool     s_importPending = false;
 
-#ifdef REC_USE_ENCODER
 lv_group_t* s_encGroup = nullptr;
-lv_group_t* s_prevEncGroup = nullptr;
 lv_group_t* s_overlayGroup = nullptr;
-#endif
 
 crosspad::ISampleTools* tools() { return crosspad::getPlatformServices().sampleTools; }
 crosspad::ISongEngine* songs() { return crosspad::getPlatformServices().songEngine; }
@@ -938,11 +929,7 @@ void slice_cb(lv_event_t*)
 void close_overlay()
 {
     if (!s_overlay) return;
-#ifdef REC_USE_ENCODER
-    if (indev_encoderTop && s_encGroup) lv_indev_set_group(indev_encoderTop, s_encGroup);
-    lv_group_delete_deferred(s_overlayGroup);     // the click that closed it is still being read
-    s_overlayGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_overlayGroup);
     lv_obj_delete_async(s_overlay);
     s_overlay = nullptr;
     s_trackBtn = s_barBtn = s_arrInfo = s_setInfo = nullptr;
@@ -991,9 +978,7 @@ lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, void* ud)
     lv_obj_set_width(l, LV_PCT(100));
     lv_label_set_text(l, text);
     lv_obj_center(l);
-#ifdef REC_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, b);
-#endif
     return b;
 }
 
@@ -1019,9 +1004,7 @@ bool back_handler(lv_obj_t*)
 {
     if (s_overlay) { close_overlay(); return true; }
     if (s_editStart != Edit::None || s_editEnd != Edit::None) {
-#ifdef REC_USE_ENCODER
         if (s_encGroup) lv_group_set_editing(s_encGroup, false);
-#endif
         if (s_editStart == Edit::Fine || s_editEnd == Edit::Fine) request_view(0, 0);
         s_editStart = s_editEnd = Edit::None;
         show_marker_labels();
@@ -1259,9 +1242,7 @@ lv_obj_t* make_button(lv_obj_t* parent, int32_t w, const char* text, lv_event_cb
     style_button(b, w, 22);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
     add_label(b, text);
-#ifdef REC_USE_ENCODER
     if (s_encGroup) lv_group_add_obj(s_encGroup, b);
-#endif
     return b;
 }
 
@@ -1278,9 +1259,7 @@ lv_obj_t* make_marker(lv_obj_t* parent, const char* text, bool isStart)
     lv_obj_add_event_cb(b, marker_cb, LV_EVENT_CLICKED, ud);
     lv_obj_add_event_cb(b, marker_cb, LV_EVENT_FOCUSED, ud);
     add_label(b, text);
-#ifdef REC_USE_ENCODER
     if (s_encGroup) lv_group_add_obj(s_encGroup, b);
-#endif
     return b;
 }
 
@@ -1481,10 +1460,7 @@ void show_settings()
     lv_obj_set_style_pad_all(s_overlay, CP_S(6), 0);
     lv_obj_set_style_pad_row(s_overlay, CP_S(5), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
-#ifdef REC_USE_ENCODER
-    s_overlayGroup = lv_group_create();
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_overlayGroup);
-#endif
+    s_overlayGroup = crosspad_gui::nav_group_open();
     lv_obj_t* t = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(t, kText, 0);
     lv_label_set_text(t, LV_SYMBOL_SETTINGS " Settings");
@@ -1507,9 +1483,7 @@ void show_settings()
     lv_obj_set_style_border_width(cb, CP_S(2), (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_FOCUS_KEY);
     if (auto_trim_on()) lv_obj_add_state(cb, LV_STATE_CHECKED);
     lv_obj_add_event_cb(cb, autotrim_cb, LV_EVENT_VALUE_CHANGED, nullptr);
-#ifdef REC_USE_ENCODER
     if (s_overlayGroup) lv_group_add_obj(s_overlayGroup, cb);
-#endif
 
     overlay_note("START goes to the take's attack, END to where the sound "
                  "stops -- the room before and after is left out of the loop. "
@@ -1526,9 +1500,7 @@ void show_settings()
     lv_label_set_text(s_setInfo, "");
 
     overlay_item(LV_SYMBOL_CLOSE " Close", [](lv_event_t*) { close_overlay(); }, nullptr);
-#ifdef REC_USE_ENCODER
     if (s_overlayGroup) lv_group_focus_obj(cb);
-#endif
 }
 
 void settings_cb(lv_event_t*)
@@ -1701,12 +1673,8 @@ lv_obj_t* fx_button(lv_obj_t* row, int32_t w, const char* text, lv_event_cb_t cb
 {
     lv_obj_t* b = make_button(row, w, text, cb, nullptr);
     lv_obj_set_height(b, CP_S(30));
-#ifdef REC_USE_ENCODER
     lv_group_remove_obj(b);
     if (g) lv_group_add_obj(g, b);
-#else
-    (void)g;
-#endif
     return b;
 }
 
@@ -1730,11 +1698,8 @@ void fx_cb(lv_event_t*)
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
     lv_obj_remove_flag(s_overlay, LV_OBJ_FLAG_SCROLLABLE);
     lv_group_t* g = nullptr;
-#ifdef REC_USE_ENCODER
-    s_overlayGroup = lv_group_create();
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_overlayGroup);
+    s_overlayGroup = crosspad_gui::nav_group_open();
     g = s_overlayGroup;
-#endif
     lv_obj_t* t = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(t, kText, 0);
     lv_obj_set_size(t, LV_PCT(100), CP_S(16));
@@ -1769,9 +1734,7 @@ void fx_cb(lv_event_t*)
     lv_obj_set_style_bg_color(apply, kAccent, 0);
     lv_obj_set_style_text_color(apply, kInk, 0);
     fx_button(act, 96, LV_SYMBOL_CLOSE " CLOSE", [](lv_event_t*) { close_overlay(); }, g);
-#ifdef REC_USE_ENCODER
     if (g) lv_group_focus_obj(s_fxPitchBtn);
-#endif
     show_fx();
 }
 
@@ -1838,11 +1801,8 @@ void arr_cb(lv_event_t*)
     lv_obj_set_style_pad_row(s_overlay, CP_S(8), 0);
     lv_obj_set_flex_flow(s_overlay, LV_FLEX_FLOW_COLUMN);
     lv_group_t* g = nullptr;
-#ifdef REC_USE_ENCODER
-    s_overlayGroup = lv_group_create();
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_overlayGroup);
+    s_overlayGroup = crosspad_gui::nav_group_open();
     g = s_overlayGroup;
-#endif
     lv_obj_t* t = lv_label_create(s_overlay);
     lv_obj_set_style_text_color(t, kText, 0);
     lv_obj_set_width(t, LV_PCT(100));
@@ -1876,14 +1836,12 @@ void arr_cb(lv_event_t*)
     lv_obj_set_style_text_color(lv_obj_get_child(put, 0), kInk, 0);
     lv_obj_t* cancel = make_button(act, 96, LV_SYMBOL_CLOSE " CANCEL", [](lv_event_t*) { close_overlay(); }, nullptr);
     lv_obj_set_height(cancel, CP_S(30));
-#ifdef REC_USE_ENCODER
     /* make_button() put them in the screen's group; they belong to this one. */
     for (lv_obj_t* b : {put, cancel}) {
         lv_group_remove_obj(b);
         if (g) lv_group_add_obj(g, b);
     }
     if (g) lv_group_focus_obj(put);
-#endif
     show_arr();
 }
 
@@ -1937,11 +1895,7 @@ void open_block(const crosspad::ArrangeFocus& f)
 
 lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
 {
-#ifdef REC_USE_ENCODER
-    if (indev_encoderTop) s_prevEncGroup = lv_indev_get_group(indev_encoderTop);
-    if (!s_encGroup) s_encGroup = lv_group_create();
-    if (indev_encoderTop) lv_indev_set_group(indev_encoderTop, s_encGroup);
-#endif
+    s_encGroup = crosspad_gui::nav_group_open();
     s_container = parent;
     if (!s_fx.any()) fx_reset();
 
@@ -1986,9 +1940,7 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     s_syncBtn = make_button(songRow, 44, "SYNC", sync_cb);
     s_preBtn = make_button(songRow, 40, "PRE", pre_cb);
     lv_group_t* encGroup = nullptr;
-#ifdef REC_USE_ENCODER
     encGroup = s_encGroup;
-#endif
     s_fromBtn = make_number(songRow, 54, 22, from_cb, encGroup);
     make_button(songRow, 30, "FX", fx_cb);
     s_songLabel = lv_label_create(songRow);
@@ -2065,24 +2017,16 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     show_marker_labels();
     show_info();
 
-#ifdef REC_USE_ENCODER
     if (s_encGroup) lv_group_focus_obj(s_recBtn);
-#endif
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
 
     if (app) {
         app->setOnBack(back_handler);
         app->setOnShow([](lv_obj_t*) {
             if (s_timer) lv_timer_resume(s_timer);
-#ifdef REC_USE_ENCODER
-            if (indev_encoderTop && s_encGroup) lv_indev_set_group(indev_encoderTop, s_encGroup);
-#endif
         });
         app->setOnHide([](lv_obj_t*) {
             if (s_timer) lv_timer_pause(s_timer);
-#ifdef REC_USE_ENCODER
-            if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-#endif
         });
     }
     return s_root;
@@ -2100,9 +2044,7 @@ void Recorder_destroy(lv_obj_t* root)
     /* And the engine, if PITCH had it: the kit loads again, so the launcher's
      * pads are the kit's. */
     pitch_release();
-#ifdef REC_USE_ENCODER
-    if (s_overlayGroup) { lv_group_delete(s_overlayGroup); s_overlayGroup = nullptr; }
-#endif
+    crosspad_gui::nav_group_close(s_overlayGroup);
     s_overlay = nullptr;
     s_root = s_wave = s_inBtn = s_recBtn = s_timeLabel = s_info = nullptr;
     s_progress = s_progressBar = s_progressLabel = nullptr;
@@ -2116,14 +2058,7 @@ void Recorder_destroy(lv_obj_t* root)
     s_editStart = s_editEnd = Edit::None;
     s_headX = -1;
 
-#ifdef REC_USE_ENCODER
-    if (indev_encoderTop && s_prevEncGroup) lv_indev_restore_group(indev_encoderTop, s_prevEncGroup);
-    if (s_encGroup) {
-        lv_group_delete(s_encGroup);
-        s_encGroup = nullptr;
-    }
-    s_prevEncGroup = nullptr;
-#endif
+    crosspad_gui::nav_group_close(s_encGroup);
     if (root) lv_obj_delete_async(root);
 }
 
