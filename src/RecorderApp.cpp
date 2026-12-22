@@ -41,6 +41,7 @@
 
 #include "crosspad-recorder/RecorderApp.hpp"
 #include "crosspad-gui/design/cp_scale.h"
+#include "crosspad-gui/design/cp_style.h"
 #include "crosspad-gui/components/nav_group.h"
 
 #if __has_include("pc_stubs/PcApp.hpp")
@@ -506,19 +507,19 @@ void show_transport()
     set_bg(s_recBtn, rs.recording ? kRec : kPanel);
     set_text(lv_obj_get_child(s_inBtn, 0), input_label(st->input()));
     set_bg(s_loopBtn, s_looping ? kAccent : kPanel);
-    lv_obj_set_style_text_color(lv_obj_get_child(s_loopBtn, 0), s_looping ? kInk : kText, 0);
+    cp_style_color(lv_obj_get_child(s_loopBtn, 0), LV_STYLE_TEXT_COLOR, s_looping ? kInk : kText);
     char buf[16];
     std::snprintf(buf, sizeof(buf), "%ub", (unsigned)s_bars);
     set_text(lv_obj_get_child(s_barsBtn, 0), buf);
     set_bg(s_syncBtn, s_sync ? kAccent : kPanel);
-    lv_obj_set_style_text_color(lv_obj_get_child(s_syncBtn, 0), s_sync ? kInk : kText, 0);
+    cp_style_color(lv_obj_get_child(s_syncBtn, 0), LV_STYLE_TEXT_COLOR, s_sync ? kInk : kText);
     std::snprintf(buf, sizeof(buf), "FROM %u", (unsigned)(s_from + 1));
     set_text(lv_obj_get_child(s_fromBtn, 0), buf);
     if (s_preBars) std::snprintf(buf, sizeof(buf), "PRE %u", (unsigned)s_preBars);
     else           std::snprintf(buf, sizeof(buf), "PRE");
     set_text(lv_obj_get_child(s_preBtn, 0), buf);
     set_bg(s_preBtn, s_preBars ? kAccent : kPanel);
-    lv_obj_set_style_text_color(lv_obj_get_child(s_preBtn, 0), s_preBars ? kInk : kText, 0);
+    cp_style_color(lv_obj_get_child(s_preBtn, 0), LV_STYLE_TEXT_COLOR, s_preBars ? kInk : kText);
 }
 
 /// The song row: which song SYNC plays, at what tempo, how long.
