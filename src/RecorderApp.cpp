@@ -958,9 +958,7 @@ void picked_cb(lv_event_t* e)
 /// and the rows these buttons fill cut it to brackets.
 void focus_frame(lv_obj_t* b)
 {
-    lv_obj_set_style_outline_width(b, 0, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_color(b, kHead, LV_STATE_FOCUS_KEY);
-    lv_obj_set_style_border_width(b, CP_S(2), LV_STATE_FOCUS_KEY);
+    crosspad_gui::nav_focus_ring(b, kHead);
 }
 
 lv_obj_t* overlay_item(const char* text, lv_event_cb_t cb, void* ud)
