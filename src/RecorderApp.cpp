@@ -134,6 +134,7 @@ lv_obj_t* s_trackBtn = nullptr;        // in the To Arrange window
 lv_obj_t* s_barBtn = nullptr;
 lv_obj_t* s_arrInfo = nullptr;
 lv_obj_t* s_setInfo = nullptr;         // the Settings window answers here, not behind itself
+lv_obj_t* s_explorer = nullptr;        // FILES, while it is up
 
 std::string s_file;                    // the take on screen
 uint32_t s_frames = 0;
@@ -145,6 +146,7 @@ bool     s_ovPending = false;
 uint32_t s_ovAskedAt = 0;
 bool     s_viewWanted = false;         // a picture asked for while a job ran
 uint32_t s_wantA = 0, s_wantB = 0;
+uint32_t s_viewA = 0, s_viewB = 0;     // the part of the take last asked for (0, 0 = all of it)
 bool     s_loading = false;            // markers go to the ends when the picture comes
 std::string s_loadError;               // why the take could not be read (16-bit PCM WAV only)
 Edit     s_editStart = Edit::None, s_editEnd = Edit::None;
@@ -299,6 +301,8 @@ void request_view(uint32_t a, uint32_t b)
 {
     auto* st = tools();
     if (!st || s_file.empty()) return;
+    s_viewA = a;
+    s_viewB = b;
     if (st->requestOverview(s_file, a, b, view_cols())) {
         s_ovPending = true;
         s_ovAskedAt = lv_tick_get();
@@ -723,12 +727,11 @@ void pitch_poll()
     }
 }
 
-void input_cb(lv_event_t*)
+void select_input(int next)
 {
     auto* st = tools();
     if (!st) return;
     const int cur  = (int)st->input();
-    const int next = (cur + 1) % 5;
     if (cur == (int)crosspad::RecInput::Pitch) pitch_release();
     st->selectInput((crosspad::RecInput)next);
     if (next == (int)crosspad::RecInput::Pitch) {
@@ -737,6 +740,11 @@ void input_cb(lv_event_t*)
         set_text(s_info, info::kUsbNeedsAudio);
     }
     show_transport();
+}
+
+void input_cb(lv_event_t*)
+{
+    if (auto* st = tools()) select_input(((int)st->input() + 1) % 5);
 }
 
 /// With SYNC, the song plays from FROM and the take starts with it -- or,
@@ -996,7 +1004,10 @@ void overlay_note(const char* text, const lv_font_t* font = nullptr)
 void files_cb(lv_event_t*)
 {
     if (s_overlay) return;
-    lv_CreateFileExplorer(s_root, FILTER_AUDIO, kRecordings, picked_cb, nullptr, "recorder");
+    s_explorer = lv_CreateFileExplorer(s_root, FILTER_AUDIO, kRecordings, picked_cb, nullptr, "recorder");
+    if (s_explorer) lv_obj_add_event_cb(s_explorer, [](lv_event_t* e) {
+        if (lv_event_get_target(e) == s_explorer) s_explorer = nullptr;
+    }, LV_EVENT_DELETE, nullptr);
 }
 
 bool back_handler(lv_obj_t*)
@@ -1890,6 +1901,231 @@ void open_block(const crosspad::ArrangeFocus& f)
     load_file(path);
 }
 
+// ── where it is, for a computer that shows it ──────────────────────────────
+
+/// The take as the card names it: the view's card is elsewhere.
+std::string card_path(const std::string& path)
+{
+    auto* st = tools();
+    const std::string root = st ? st->cardRoot() : std::string();
+    return !root.empty() && path.compare(0, root.size(), root) == 0 ? path.substr(root.size()) : path;
+}
+
+/// The sentences that stay until something else is said and that nothing on
+/// this screen can be asked for again. 0 = the line says none of them.
+const char* const kSaid[] = {
+    "",
+    info::kAutoTrim,       info::kPreNeedsSync,    info::kUsbNeedsAudio,  info::kPitchNeedsOne,
+    info::kNoInstruments,  info::kEngineBusy,      info::kPadsPlayIt,     info::kInstrumentFail,
+    info::kSongNotOpen,    info::kSongEmpty,       info::kCannotRecord,   info::kNothingCameIn,
+    info::kNormBusy,       info::kNormalizing,     info::kSavingLoop,     info::kApplyingFx,
+    info::kIntoSong,       info::kSongBusy,        info::kNeedsTake,      info::kNoSongs,
+};
+/* The Settings window's answers; the last one is made from the markers. */
+const char* const kSetSaid[] = {
+    "", "The markers are on the take.", "Nothing to cut off this take.",
+    "Record a take, or pick one with FILES, first.", "Cannot play now.",
+};
+const char* const kFxSaid[] = {
+    "", "Cannot play now.", "Playing -- the pitch as TAPE; APPLY keeps the length.", "Playing the marked loop.",
+    "Nothing set -- turn PITCH or a filter first.", "The card is busy -- press APPLY again.",
+};
+
+template <size_t N>
+int said_of(lv_obj_t* label, const char* const (&list)[N])
+{
+    if (!label) return 0;
+    const char* text = lv_label_get_text(label);
+    for (size_t i = 1; i < N; ++i)
+        if (std::strcmp(text, list[i]) == 0) return (int)i;
+    return 0;
+}
+
+/// A marker turned or not: the button the encoder holds, as marker_cb has it.
+void set_marker_edit(Edit start, Edit end)
+{
+    if (start == s_editStart && end == s_editEnd) return;
+    lv_obj_t* b = start != Edit::None ? s_startBtn : (end != Edit::None ? s_endBtn : nullptr);
+    if (b && s_encGroup) {
+        lv_group_focus_obj(b);
+        lv_group_set_editing(s_encGroup, true);
+    } else if (s_encGroup) {
+        lv_group_set_editing(s_encGroup, false);
+    }
+    s_editStart = start;
+    s_editEnd = end;
+}
+
+void place(crosspad_gui::Place& p)
+{
+    enum Window { None, Settings, Fx, ToArrange };
+    auto* st = tools();
+    if (!st) return;
+    /* The files lie over everything: nothing under them is said, or the two
+     * folders of the browser would leave no room for it. */
+    bool browsing = s_explorer != nullptr;
+    p.flag(browsing);
+    const crosspad_gui::FileExplorerPlace files(p);
+    const auto openFiles = [] { files_cb(nullptr); };
+    if (browsing) {
+        if (!p.arrived()) return;
+        close_overlay();
+        files.show(p, openFiles);
+        return;
+    }
+
+    int window = !s_overlay ? None : s_setInfo ? Settings : s_fxPitchBtn ? Fx : s_trackBtn ? ToArrange : None;
+    std::string file = card_path(s_file);
+    int input = (int)st->input();
+    bool sync = s_sync, touched = s_fromTouched, withSong = s_takeWithSong, block = s_block, looping = s_looping;
+    int from = (int)s_from, pre = s_preBars, bars = s_bars, takeFrom = (int)s_takeFrom;
+    int origin = (int)s_takeOrigin, track = s_blockTrack, blockBar = (int)s_blockClip.bar;
+    int start = (int)s_start, end = (int)s_end, viewA = (int)s_viewA, viewB = (int)s_viewB;
+    int editStart = (int)s_editStart, editEnd = (int)s_editEnd;
+    /* The time stays on the screen after a take; while one runs it moves. */
+    std::string time = st->recStatus().recording || !s_timeLabel ? "" : lv_label_get_text(s_timeLabel);
+    int said = said_of(s_info, kSaid);
+    bool drawn = !s_ov.lo.empty();
+    /* "Saved the loop as ...": only its name differs from take to take. */
+    const std::string line = s_info ? lv_label_get_text(s_info) : "";
+    const std::string lead(info::kSavedLoop, std::strlen(info::kSavedLoop) - 2);
+    std::string saved = window == None && line.compare(0, lead.size(), lead) == 0 ? line.substr(lead.size()) : "";
+    p.num(window, None, ToArrange);
+    p.path(file, 72);
+    p.num(input, 0, 4);
+    p.flag(sync);
+    p.flag(touched);
+    p.flag(withSong);
+    p.flag(block);
+    p.flag(looping);
+    p.num(from, 0, INT32_MAX);
+    p.num(pre, 0, 2);
+    p.num(bars, 1, 8);
+    p.num(takeFrom, 0, INT32_MAX);
+    p.num(origin, 0, INT32_MAX);
+    p.num(track, 0, crosspad::AudioSong::kTracks - 1);
+    p.num(blockBar, 0, UINT16_MAX);
+    p.num(start, 0, INT32_MAX);
+    p.num(end, 0, INT32_MAX);
+    p.num(viewA, 0, INT32_MAX);
+    p.num(viewB, 0, INT32_MAX);
+    p.num(editStart, 0, (int)Edit::Fine);
+    p.num(editEnd, 0, (int)Edit::Fine);
+    p.text(time, 12);
+    p.num(said, 0, (int)(sizeof(kSaid) / sizeof(kSaid[0])) - 1);
+    p.flag(drawn);
+    if (window == None) p.text(saved, 24);
+
+    bool trim = auto_trim_on();
+    int setSaid = said_of(s_setInfo, kSetSaid);
+    if (window == Settings && s_setInfo && !setSaid && *lv_label_get_text(s_setInfo))
+        setSaid = (int)(sizeof(kSetSaid) / sizeof(kSetSaid[0]));
+    int semis = s_fx.semitones, lp = s_lpStep, hp = s_hpStep, fxSaid = said_of(s_fxInfo, kFxSaid);
+    bool keep = s_fx.keepLength;
+    int arrTrack = s_arrTrack, arrBar = (int)s_arrBar, arrLead = (int)s_arrLead;
+    if (window == Settings) {
+        p.flag(trim);
+        p.num(setSaid, 0, (int)(sizeof(kSetSaid) / sizeof(kSetSaid[0])));
+    } else if (window == Fx) {
+        p.num(semis, -crosspad::SliceMath::kMaxSemitones, crosspad::SliceMath::kMaxSemitones);
+        p.flag(keep);
+        p.num(lp, 0, crosspad::kFxCutoffCount);
+        p.num(hp, -1, crosspad::kFxCutoffCount - 1);
+        p.num(fxSaid, 0, (int)(sizeof(kFxSaid) / sizeof(kFxSaid[0])) - 1);
+    } else if (window == ToArrange) {
+        p.num(arrTrack, 0, crosspad::AudioSong::kTracks - 1);
+        p.num(arrBar, 0, INT32_MAX);
+        p.num(arrLead, 0, INT32_MAX);
+    }
+    if (!p.arrived()) return;
+
+    files.show(p, openFiles);
+    if (file != card_path(s_file)) {
+        const std::string path = file.empty() ? file : crosspad_gui::getGuiPlatform().storagePath(file);
+        if (!path.empty()) {
+            std::FILE* f = std::fopen(path.c_str(), "rb");
+            if (!f) return p.later();           // the take is still on its way here
+            std::fclose(f);
+        }
+        close_overlay();                        // it was made for the other take
+        load_file(path);
+        s_loading = false;                      // the markers come with the place, not with the picture
+    }
+    if (input != (int)st->input()) select_input(input);
+    s_sync = sync;
+    s_fromTouched = touched;
+    s_takeWithSong = withSong;
+    s_block = block;
+    s_looping = looping;
+    s_from = (uint32_t)from;
+    s_preBars = (uint8_t)pre;
+    s_bars = (uint8_t)bars;
+    s_takeFrom = (uint32_t)takeFrom;
+    s_takeOrigin = (uint32_t)origin;
+    s_blockTrack = (uint8_t)track;
+    s_blockClip.bar = (uint16_t)blockBar;
+    s_start = (uint32_t)start;
+    s_end = (uint32_t)end;
+    set_marker_edit((Edit)editStart, (Edit)editEnd);
+    if ((uint32_t)viewA != s_viewA || (uint32_t)viewB != s_viewB) request_view((uint32_t)viewA, (uint32_t)viewB);
+    show_song();
+    show_transport();
+    show_marker_labels();
+    show_info();
+    if (said) set_text(s_info, kSaid[said]);
+    if (!saved.empty()) say_named(info::kSavedLoop, saved);
+    /* A file made a moment ago may get here after the first try to draw it. */
+    if (drawn && s_ov.lo.empty() && !s_file.empty()) {
+        if (!s_ovPending && !s_viewWanted) {
+            s_loadError.clear();
+            request_view(s_viewA, s_viewB);
+        }
+        p.later();
+    }
+    if (!time.empty()) set_text(s_timeLabel, time.c_str());
+    if (s_wave) lv_obj_invalidate(s_wave);
+
+    const int open = !s_overlay ? None : s_setInfo ? Settings : s_fxPitchBtn ? Fx : s_trackBtn ? ToArrange : None;
+    if (open != window) close_overlay();
+    if (window == Settings) {
+        auto* cfg = crosspad::CrosspadSettings::getInstance();
+        if (cfg && cfg->recorderAutoTrim != trim) {
+            cfg->recorderAutoTrim = trim;       // for the box only: a view saves nothing
+            close_overlay();
+        }
+        if (!s_overlay) show_settings();
+        if (setSaid < (int)(sizeof(kSetSaid) / sizeof(kSetSaid[0]))) {
+            set_text(s_setInfo, kSetSaid[setSaid]);
+        } else {
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "%.2f s from START", (double)(s_end - s_start) / s_rate);
+            set_text(s_setInfo, buf);
+        }
+    } else if (window != None) {
+        if (!s_frames || s_end <= s_start) return p.later();       // the picture is still to come
+        if (!s_overlay) {
+            if (window == Fx) fx_cb(nullptr);
+            else              arr_cb(nullptr);
+        }
+        if (!s_overlay) return p.later();
+        if (window == Fx) {
+            s_fx.semitones = semis;
+            s_fx.keepLength = keep;
+            s_lpStep = lp;
+            s_hpStep = hp;
+            s_fx.lpHz = lp < crosspad::kFxCutoffCount ? crosspad::kFxCutoffs[lp] : 0;
+            s_fx.hpHz = hp >= 0 ? crosspad::kFxCutoffs[hp] : 0;
+            show_fx();
+            if (fxSaid) set_text(s_fxInfo, kFxSaid[fxSaid]);
+        } else {
+            s_arrTrack = (uint8_t)arrTrack;
+            s_arrBar = (uint32_t)arrBar;
+            s_arrLead = (uint32_t)arrLead;
+            show_arr();
+        }
+    }
+}
+
 } // namespace
 
 lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
@@ -2018,6 +2254,7 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
 
     if (s_encGroup) lv_group_focus_obj(s_recBtn);
     s_timer = lv_timer_create(tick_cb, kTickMs, nullptr);
+    crosspad_gui::Place::set(place);
 
     if (app) {
         app->setOnBack(back_handler);
@@ -2033,6 +2270,7 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
 
 void Recorder_destroy(lv_obj_t* root)
 {
+    crosspad_gui::Place::clear(place);
     if (s_timer) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
@@ -2050,7 +2288,7 @@ void Recorder_destroy(lv_obj_t* root)
     s_meter[0] = s_meter[1] = nullptr;
     s_startBtn = s_endBtn = s_loopBtn = s_barsBtn = nullptr;
     s_syncBtn = s_preBtn = s_fromBtn = s_songLabel = s_trackBtn = s_barBtn = s_arrInfo = nullptr;
-    s_setInfo = nullptr;
+    s_setInfo = s_explorer = nullptr;
     s_fxPitchBtn = s_fxModeBtn = s_fxLpBtn = s_fxHpBtn = s_fxNote = s_fxInfo = nullptr;
     s_looping = s_reloop = s_ovPending = s_viewWanted = s_savePending = s_normPending = s_importPending = false;
     s_fxPending = false;
