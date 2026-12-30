@@ -2183,6 +2183,7 @@ lv_obj_t* Recorder_create(lv_obj_t* parent, App* app)
     lv_obj_set_style_text_font(s_songLabel, &lv_font_montserrat_10, 0);
     lv_obj_set_style_text_color(s_songLabel, kDim, 0);
     lv_label_set_long_mode(s_songLabel, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(s_songLabel, lv_font_get_line_height(&lv_font_montserrat_10));   // one line: DOT only
     lv_label_set_text(s_songLabel, "");
     make_button(songRow, 50, LV_SYMBOL_RIGHT " ARR", arr_cb);
 
