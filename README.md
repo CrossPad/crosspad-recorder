@@ -4,6 +4,7 @@ Record a sample from the mics, the line-in or the pads, and trim it to a loop
 
 ## Changelog
 
+- **0.12.1**: fix: the song row stays one line at every window size of the PC simulator
 - **0.12.0**: `CrossPad --follow` on the computer shows this app where the CrossPad has it, also when it is opened late
 - **0.11.0**: sharp at any window size on the PC simulator (`--hires`)
 - **0.10.3**: fix: info line no longer cuts hints mid-word
